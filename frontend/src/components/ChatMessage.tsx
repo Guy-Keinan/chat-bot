@@ -1,9 +1,10 @@
 import { Box, Paper, Typography, Chip } from '@mui/material';
 
 interface Source {
-  document_title: string;
+  document_title?: string;
   page: number;
-  similarity: number;
+  similarity?: number;
+  type?: string;
 }
 
 interface ChatMessageProps {
@@ -49,6 +50,7 @@ export default function ChatMessage({ role, content, sources }: ChatMessageProps
                   size="small"
                   variant="outlined"
                   sx={{ bgcolor: 'background.paper' }}
+                  title={`Similarity: ${(source.similarity * 100).toFixed(0)}%`}
                 />
               ))}
             </Box>

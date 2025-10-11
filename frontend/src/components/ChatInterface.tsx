@@ -44,15 +44,14 @@ export default function ChatInterface() {
     setLoading(true);
 
     try {
-      // Use streaming endpoint
-      const response = await fetch('http://localhost:8000/api/chat/stream', {
+      // Try V2 streaming endpoint first, fallback to regular endpoint
+      const response = await fetch('http://localhost:8000/api/v2/chat/stream', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
           message: userMessage,
-          document_id: 2, // Tesla document
           top_k: 3,
         }),
       });
@@ -65,7 +64,36 @@ export default function ChatInterface() {
       const decoder = new TextDecoder();
 
       if (!reader) {
-        throw new Error('No reader available');
+        // Fallback to regular API call if streaming not available
+        const regularResponse = await fetch('http://localhost:8000/api/v2/chat', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            message: userMessage,
+            top_k: 3,
+          }),
+        });
+        
+        if (!regularResponse.ok) {
+          throw new Error('API response was not ok');
+        }
+        
+        const result = await regularResponse.json();
+        
+        setMessages((prev) => {
+          const newMessages = [...prev];
+          const lastMessage = newMessages[newMessages.length - 1];
+          if (lastMessage.role === 'assistant') {
+            lastMessage.content = result.answer;
+            lastMessage.sources = result.sources;
+          }
+          return newMessages;
+        });
+        
+        setLoading(false);
+        return;
       }
 
       // Add empty assistant message that we'll update
@@ -96,13 +124,19 @@ export default function ChatInterface() {
           if (line.startsWith('data: ')) {
             try {
               const data = JSON.parse(line.substring(6));
+              console.log('Received data:', data);
               
-              if (data.type === 'metadata') {
+              if (data.type === 'sources') {
                 // Store sources for later
-                currentSources = data.sources || [];
+                currentSources = data.data || data.sources || [];
+                console.log('Sources received:', currentSources);
+              } else if (data.type === 'metadata') {
+                // Handle metadata
+                console.log('Metadata:', data.data);
               } else if (data.type === 'content') {
                 // Append to content
-                currentContent += data.text;
+                currentContent += data.content || data.text || '';
+                console.log('Content received:', data.content);
                 
                 // Update message in real-time
                 setMessages((prev) => {
@@ -127,6 +161,7 @@ export default function ChatInterface() {
                 });
               } else if (data.type === 'done') {
                 // Stream completed
+                console.log('Stream completed');
                 break;
               }
             } catch (e) {

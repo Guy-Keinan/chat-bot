@@ -12,28 +12,38 @@ from app.core.config import settings
 class PDFService:
     """Service for processing PDF files."""
     
-    def extract_text_from_pdf(self, pdf_bytes: bytes) -> List[Dict[str, Any]]:
+    def extract_text_from_pdf(self, pdf_bytes: bytes, as_pages: bool = True):
         """
-        Extract text from PDF file with page information.
+        Extract text from PDF file.
         
         Args:
             pdf_bytes: PDF file content as bytes
+            as_pages: If True, return list of dicts with page info. If False, return single string.
             
         Returns:
-            List of dicts with page number and text content
+            If as_pages=True: List of dicts with page number and text content
+            If as_pages=False: Single string with all text
         """
         reader = PdfReader(BytesIO(pdf_bytes))
-        pages = []
         
-        for page_num, page in enumerate(reader.pages, start=1):
-            text = page.extract_text()
-            if text.strip():  # Only include non-empty pages
-                pages.append({
-                    "page": page_num,
-                    "text": text.strip()
-                })
-        
-        return pages
+        if as_pages:
+            pages = []
+            for page_num, page in enumerate(reader.pages, start=1):
+                text = page.extract_text()
+                if text.strip():  # Only include non-empty pages
+                    pages.append({
+                        "page": page_num,
+                        "text": text.strip()
+                    })
+            return pages
+        else:
+            # Return all text as single string
+            all_text = []
+            for page in reader.pages:
+                text = page.extract_text()
+                if text.strip():
+                    all_text.append(text.strip())
+            return "\n\n".join(all_text)
     
     def chunk_text(self, text: str, chunk_size: int = None, overlap: int = None) -> List[str]:
         """

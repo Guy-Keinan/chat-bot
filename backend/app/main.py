@@ -6,7 +6,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from contextlib import asynccontextmanager
 from app.core.config import settings
 from app.core.database import init_db
-from app.api import documents, search, chat
+from app.api import chat_v2, documents_v2
+# Old APIs temporarily disabled for V2:
+# from app.api import documents, search, chat
 
 
 @asynccontextmanager
@@ -43,9 +45,14 @@ app.add_middleware(
 )
 
 # Include routers
-app.include_router(documents.router)
-app.include_router(search.router)
-app.include_router(chat.router)
+# Old routers temporarily disabled for V2:
+# app.include_router(documents.router)
+# app.include_router(search.router)
+# app.include_router(chat.router)
+
+# V2 Multi-Agent System
+app.include_router(chat_v2.router)
+app.include_router(documents_v2.router)
 
 
 @app.get("/")

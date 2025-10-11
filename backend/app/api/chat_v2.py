@@ -1,5 +1,6 @@
 """
-API endpoints for chat functionality.
+Chat API V2 - Multi-Agent System
+New chat endpoints using the Orchestrator
 """
 import logging
 import time
@@ -8,24 +9,24 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 from pydantic import BaseModel
-from typing import List, Dict, Any, Optional, Union
+from typing import List, Optional, Union
 
 from app.core.database import get_db
-from app.services.agent_service import get_agent_service
-from app.services.cache_service import get_sql_cache
+from app.services.chat_service_v2 import get_chat_service_v2
+
 
 # Configure logger
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
 
-router = APIRouter(prefix="/api/chat", tags=["chat"])
+router = APIRouter(prefix="/api/v2/chat", tags=["chat-v2"])
 
 
 class ChatRequest(BaseModel):
     """Chat request model."""
     message: str
     document_id: Optional[int] = None
-    top_k: int = 3  # Reduced from 5 for faster processing
+    top_k: int = 3
 
 
 class PDFSource(BaseModel):
@@ -55,19 +56,21 @@ class ChatResponse(BaseModel):
 
 
 @router.post("", response_model=ChatResponse)
-async def chat(
+async def chat_v2(
     request: ChatRequest,
     db: Session = Depends(get_db)
 ) -> ChatResponse:
     """
-    Chat with the AI assistant using RAG + Agent orchestration.
+    Chat with the V2 Multi-Agent AI system.
     
-    The system will:
-    1. Classify the query (PDF, SQL, or both)
-    2. Search database for exact values (if needed)
-    3. Search PDF manual for explanations (if needed)
-    4. Use an LLM to generate a natural language response
-    5. Cite sources (database or PDF pages)
+    Uses the new Orchestrator with multiple specialized agents:
+    - Research Agent: Searches PDF documents
+    - SQL Agent: Queries structured data
+    
+    The orchestrator automatically:
+    1. Determines which agents are needed
+    2. Runs agents in parallel
+    3. Aggregates responses into a cohesive answer
     
     Args:
         request: Chat request with user message
@@ -76,77 +79,79 @@ async def chat(
     Returns:
         AI-generated response with sources and metadata
     """
-    # Start timer
     start_time = time.time()
-    logger.info(f"\n{'🚀'*30}")
-    logger.info(f"NEW CHAT REQUEST RECEIVED")
+    logger.info(f"\n{'🤖'*30}")
+    logger.info(f"V2 CHAT REQUEST RECEIVED")
     logger.info(f"User Message: {request.message}")
-    logger.info(f"{'🚀'*30}\n")
+    logger.info(f"{'🤖'*30}\n")
     
     if not request.message.strip():
         raise HTTPException(status_code=400, detail="Message cannot be empty")
     
-    # Get agent service
-    agent_service = get_agent_service()
-    
-    # Process query through agent
-    result = agent_service.process_query(
-        query=request.message,
-        db=db,
-        document_id=request.document_id,
-        top_k=request.top_k
-    )
-    
-    # Check for errors
-    if "error" in result:
-        raise HTTPException(status_code=500, detail=result["error"])
-    
-    # Calculate total time
-    end_time = time.time()
-    total_time = end_time - start_time
-    
-    logger.info(f"\n{'✅'*30}")
-    logger.info(f"CHAT REQUEST COMPLETED")
-    logger.info(f"Total Response Time: {total_time:.2f} seconds ({total_time*1000:.0f}ms)")
-    logger.info(f"Tools Used: {', '.join(result.get('tools_used', []))}")
-    logger.info(f"Query Type: {result.get('query_type', 'unknown')}")
-    logger.info(f"{'✅'*30}\n")
-    
-    return ChatResponse(**result)
+    try:
+        # Get V2 chat service
+        chat_service = get_chat_service_v2()
+        
+        # Process query through orchestrator
+        result = await chat_service.process_query(
+            query=request.message,
+            db=db,
+            document_id=request.document_id,
+            top_k=request.top_k
+        )
+        
+        # Check for errors
+        if "error" in result:
+            raise HTTPException(status_code=500, detail=result["error"])
+        
+        # Calculate total time
+        end_time = time.time()
+        total_time = end_time - start_time
+        
+        logger.info(f"\n{'✅'*30}")
+        logger.info(f"V2 CHAT REQUEST COMPLETED")
+        logger.info(f"Total Response Time: {total_time:.2f} seconds ({total_time*1000:.0f}ms)")
+        logger.info(f"Agents Used: {', '.join(result.get('tools_used', []))}")
+        logger.info(f"{'✅'*30}\n")
+        
+        return ChatResponse(**result)
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"V2 Chat error: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
 
 
 @router.post("/stream")
-async def chat_stream(
+async def chat_stream_v2(
     request: ChatRequest,
     db: Session = Depends(get_db)
 ):
     """
-    Stream chat responses in real-time (SSE format).
+    Stream chat responses from V2 Multi-Agent System.
     
-    Returns tokens as they're generated by the LLM, providing
-    a ChatGPT-like experience with immediate feedback.
+    Returns tokens/chunks as they're generated, providing
+    real-time feedback to the user.
     
     Format: Server-Sent Events (SSE)
     Each line: data: {JSON}\n\n
     
     Message types:
-    - metadata: Tools used, sources, query classification
-    - content: Text chunks from LLM
+    - metadata: Agents used, status updates
+    - sources: Retrieved sources (PDF chunks, SQL results)
+    - content: Generated text
     - done: End of stream
     - error: Error occurred
     """
-    # Start timer
     start_time = time.time()
     logger.info(f"\n{'🌊'*30}")
-    logger.info(f"NEW STREAMING CHAT REQUEST")
+    logger.info(f"V2 STREAMING CHAT REQUEST")
     logger.info(f"User Message: {request.message}")
     logger.info(f"{'🌊'*30}\n")
     
     if not request.message.strip():
         raise HTTPException(status_code=400, detail="Message cannot be empty")
-    
-    # Get agent service
-    agent_service = get_agent_service()
     
     async def generate():
         """Generator function for streaming response."""
@@ -154,18 +159,21 @@ async def chat_stream(
         first_content_time = None
         
         try:
-            # Stream through agent
-            for chunk in agent_service.process_query_stream(
+            # Get V2 chat service
+            chat_service = get_chat_service_v2()
+            
+            # Stream through orchestrator
+            async for chunk in chat_service.process_query_stream(
                 query=request.message,
                 db=db,
                 document_id=request.document_id,
                 top_k=request.top_k
             ):
-                # Track time to first content (what user sees)
+                # Track time to first content
                 if chunk.get('type') == 'content' and not first_content_sent:
                     first_content_time = time.time() - start_time
                     first_content_sent = True
-                    logger.info(f"⚡ Time to First Content (User sees text): {first_content_time:.2f}s")
+                    logger.info(f"⚡ Time to First Content: {first_content_time:.2f}s")
                 
                 # Send as SSE format
                 yield f"data: {json.dumps(chunk)}\n\n"
@@ -174,14 +182,14 @@ async def chat_stream(
             end_time = time.time()
             total_time = end_time - start_time
             logger.info(f"\n{'✅'*30}")
-            logger.info(f"STREAMING CHAT COMPLETED")
+            logger.info(f"V2 STREAMING CHAT COMPLETED")
             if first_content_time:
-                logger.info(f"Time to First Token: {first_content_time:.2f}s (User experience starts here)")
-            logger.info(f"Total Stream Time: {total_time:.2f} seconds ({total_time*1000:.0f}ms) (Complete response)")
+                logger.info(f"Time to First Token: {first_content_time:.2f}s")
+            logger.info(f"Total Stream Time: {total_time:.2f} seconds")
             logger.info(f"{'✅'*30}\n")
             
         except Exception as e:
-            logger.error(f"Streaming error: {str(e)}")
+            logger.error(f"V2 Streaming error: {str(e)}")
             error_chunk = {
                 "type": "error",
                 "error": str(e)
@@ -194,41 +202,33 @@ async def chat_stream(
         headers={
             "Cache-Control": "no-cache",
             "Connection": "keep-alive",
-            "X-Accel-Buffering": "no"  # Disable nginx buffering
+            "X-Accel-Buffering": "no"
         }
     )
 
 
-@router.get("/cache/stats")
-async def get_cache_stats():
+@router.get("/status")
+async def get_v2_status():
     """
-    Get SQL cache statistics.
+    Get V2 Chat system status.
     
     Returns:
-        Cache hit rate, entries count, and performance metrics
+        Status of orchestrator and all agents
     """
-    cache = get_sql_cache()
-    stats = cache.get_stats()
-    
-    return {
-        "cache_stats": stats,
-        "message": "SQL Cache Statistics"
-    }
-
-
-@router.post("/cache/clear")
-async def clear_cache():
-    """
-    Clear all cached SQL results.
-    
-    Returns:
-        Confirmation message
-    """
-    cache = get_sql_cache()
-    cache.clear()
-    
-    return {
-        "message": "SQL Cache cleared successfully",
-        "status": "success"
-    }
+    try:
+        chat_service = get_chat_service_v2()
+        status = chat_service.get_status()
+        
+        return {
+            "status": "operational",
+            "version": "2.0",
+            "system": status
+        }
+        
+    except Exception as e:
+        logger.error(f"Error getting V2 status: {e}")
+        return {
+            "status": "error",
+            "error": str(e)
+        }
 

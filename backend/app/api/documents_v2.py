@@ -1,5 +1,6 @@
 """
-API endpoints for document management (PDF upload and ingestion).
+Documents API V2 - Simplified PDF upload for Research Agent
+Works without embeddings - uses simple text chunking
 """
 from fastapi import APIRouter, UploadFile, File, Depends, HTTPException
 from sqlalchemy.orm import Session
@@ -8,10 +9,11 @@ import json
 
 from app.core.database import get_db
 from app.models.database import Document, Chunk
-from app.services.pdf_service import get_pdf_service
-from app.services.embedding_service import get_embedding_service
+from app.services.pdf_service import PDFService
+from app.services.chat_service_v2 import get_chat_service_v2
 
-router = APIRouter(prefix="/api/documents", tags=["documents"])
+
+router = APIRouter(prefix="/api/v2/documents", tags=["documents-v2"])
 
 
 @router.get("/")
@@ -28,10 +30,9 @@ async def list_documents(db: Session = Depends(get_db)) -> Dict:
         "documents": [
             {
                 "id": doc.id,
-                "filename": doc.filename,
+                "filename": doc.source,
                 "title": doc.title,
-                "uploaded_at": doc.uploaded_at.isoformat() if doc.uploaded_at else None,
-                "page_count": doc.page_count,
+                "uploaded_at": doc.created_at.isoformat() if doc.created_at else None,
                 "chunk_count": len(doc.chunks) if doc.chunks else 0
             }
             for doc in documents
@@ -46,15 +47,16 @@ async def upload_pdf(
     db: Session = Depends(get_db)
 ) -> Dict:
     """
-    Upload and process a PDF file.
+    Upload and process a PDF file for V2 Research Agent.
     
-    Steps:
-    1. Read PDF content
-    2. Calculate hash for deduplication
-    3. Extract text from each page
-    4. Chunk the text
-    5. Generate embeddings for each chunk
-    6. Store in database
+    This version:
+    1. Reads PDF content
+    2. Extracts text from each page
+    3. Chunks the text
+    4. Stores in database (without embeddings)
+    5. Loads into Research Agent's memory
+    
+    Note: No embeddings are generated - uses simple text search
     """
     # Validate file type
     if not file.filename.endswith('.pdf'):
@@ -64,8 +66,7 @@ async def upload_pdf(
     pdf_bytes = await file.read()
     
     # Get services
-    pdf_service = get_pdf_service()
-    embedding_service = get_embedding_service()
+    pdf_service = PDFService()
     
     # Calculate hash for deduplication
     file_hash = pdf_service.calculate_hash(pdf_bytes)
@@ -73,18 +74,25 @@ async def upload_pdf(
     # Check if document already exists
     existing_doc = db.query(Document).filter(Document.hash == file_hash).first()
     if existing_doc:
+        # Load into Research Agent anyway
+        chat_service = get_chat_service_v2()
+        chat_service._load_documents_to_research_agent(db, existing_doc.id)
+        
         return {
-            "message": "Document already exists",
+            "message": "Document already exists and loaded into Research Agent",
             "document_id": existing_doc.id,
             "title": existing_doc.title,
             "chunks_count": len(existing_doc.chunks)
         }
     
-    # Extract text from PDF
-    pages = pdf_service.extract_text_from_pdf(pdf_bytes)
+    # Extract text from PDF with page information
+    pdf_pages = pdf_service.extract_text_from_pdf(pdf_bytes, as_pages=True)
     
-    if not pages:
+    if not pdf_pages:
         raise HTTPException(status_code=400, detail="Could not extract text from PDF")
+    
+    # Count pages from actual PDF
+    page_count = len(pdf_pages)
     
     # Create document record
     document = Document(
@@ -96,27 +104,25 @@ async def upload_pdf(
     db.add(document)
     db.flush()  # Get document.id without committing
     
-    # Process each page
+    # Process each page and create chunks with page numbers
     all_chunks = []
-    for page_data in pages:
+    for page_data in pdf_pages:
         page_num = page_data["page"]
         page_text = page_data["text"]
         
         # Chunk the page text
-        chunks = pdf_service.chunk_text(page_text)
+        chunks = pdf_service.chunk_text(page_text, chunk_size=1000, overlap=200)
         
-        for chunk_text in chunks:
-            # Generate embedding
-            embedding = embedding_service.encode(chunk_text)
-            
-            # Create chunk record
+        for i, chunk_text in enumerate(chunks):
             chunk = Chunk(
                 document_id=document.id,
                 text=chunk_text,
-                tokens=pdf_service.count_tokens_approx(chunk_text),
-                page=page_num,
-                metadata_json=json.dumps({"page": page_num}),
-                embedding=embedding.tobytes()  # Store as binary
+                tokens=len(chunk_text) // 4,  # Approximate token count
+                page=page_num,  # Store actual page number
+                metadata_json=json.dumps({
+                    "chunk_index": i,
+                    "page": page_num
+                })
             )
             all_chunks.append(chunk)
     
@@ -124,18 +130,22 @@ async def upload_pdf(
     db.add_all(all_chunks)
     db.commit()
     
+    # Load document into Research Agent
+    chat_service = get_chat_service_v2()
+    chat_service._load_documents_to_research_agent(db, document.id)
+    
     return {
-        "message": "PDF uploaded and processed successfully",
+        "message": "PDF uploaded, processed, and loaded into Research Agent",
         "document_id": document.id,
         "title": document.title,
-        "pages": len(pages),
+        "page_count": page_count,
         "chunks_count": len(all_chunks),
-        "embedding_dimension": embedding_service.get_dimension()
+        "loaded_in_research_agent": True
     }
 
 
 @router.get("/list")
-async def list_documents(db: Session = Depends(get_db)) -> Dict:
+async def list_documents_simple(db: Session = Depends(get_db)) -> Dict:
     """List all uploaded documents."""
     documents = db.query(Document).all()
     
@@ -144,12 +154,13 @@ async def list_documents(db: Session = Depends(get_db)) -> Dict:
             {
                 "id": doc.id,
                 "title": doc.title,
-                "source": doc.source,
-                "created_at": doc.created_at.isoformat(),
-                "chunks_count": len(doc.chunks)
+                "filename": doc.source,
+                "uploaded_at": doc.created_at.isoformat() if doc.created_at else None,
+                "chunks_count": len(doc.chunks) if doc.chunks else 0
             }
             for doc in documents
-        ]
+        ],
+        "total": len(documents)
     }
 
 
@@ -161,8 +172,32 @@ async def delete_document(document_id: int, db: Session = Depends(get_db)) -> Di
     if not document:
         raise HTTPException(status_code=404, detail="Document not found")
     
+    # Delete from database
     db.delete(document)
     db.commit()
     
-    return {"message": "Document deleted successfully"}
+    # TODO: Remove from Research Agent memory
+    
+    return {
+        "message": "Document deleted successfully",
+        "document_id": document_id
+    }
+
+
+@router.post("/reload")
+async def reload_all_documents(db: Session = Depends(get_db)) -> Dict:
+    """
+    Reload all documents into Research Agent.
+    Useful after server restart.
+    """
+    chat_service = get_chat_service_v2()
+    chat_service._load_documents_to_research_agent(db)
+    
+    documents = db.query(Document).all()
+    
+    return {
+        "message": "All documents reloaded into Research Agent",
+        "documents_count": len(documents),
+        "total_chunks": sum(len(doc.chunks) for doc in documents)
+    }
 
