@@ -10,7 +10,7 @@ This V2 chatbot demonstrates advanced AI techniques by:
 - **Parallel Agent Execution** for faster responses
 - **MCP (Model Context Protocol)** for external data access
 - **Real-time Streaming Responses** with source citations
-- **OpenAI Integration** for online LLM access
+- **Google Gemini Integration** for online LLM access
 
 ---
 
@@ -79,6 +79,12 @@ This V2 chatbot demonstrates advanced AI techniques by:
 - **Comprehensive Logging**: Track agent decisions and performance
 - **MCP Integration**: Secure external API access
 
+### 🔍 Search Technology
+- **Keyword Search**: Fast, reliable document search without embeddings
+- **Top-K Retrieval**: Returns top 3 most relevant pages
+- **Page-Level Citations**: Precise source tracking
+- **No Embeddings Required**: Works on free tier without vector database
+
 ### 🌐 External Data Integration
 - **NHTSA API**: Real-time vehicle recall and safety information
 - **Model Context Protocol**: Standardized external data access
@@ -92,7 +98,7 @@ This V2 chatbot demonstrates advanced AI techniques by:
 
 1. **Python 3.11+**
 2. **Node.js 18+**
-3. **OpenAI API Key** - Get from: https://platform.openai.com/api-keys
+3. **Google API Key** - Get from: https://aistudio.google.com/app/apikey
 
 ---
 
@@ -127,8 +133,12 @@ pip install -r requirements.txt
 # IMPORTANT: Initialize database (must run before starting server!)
 python -m app.scripts.populate_vehicle_data
 
-# Create .env file with your OpenAI API key
-echo "OPENAI_API_KEY=your_api_key_here" > .env
+# Create .env file with your Google API key
+echo "GOOGLE_API_KEY=your_google_api_key_here" > .env
+echo "LLM_PROVIDER=google" >> .env
+echo "LLM_MODEL=gemini-2.5-flash" >> .env
+echo "EMBEDDINGS_PROVIDER=google" >> .env
+echo "EMBEDDINGS_MODEL=text-embedding-004" >> .env
 
 # Start backend with uvicorn
 uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
@@ -211,7 +221,7 @@ npm run dev
 **Prerequisites:**
 - Python 3.11+
 - Node.js 18+
-- OpenAI API Key
+- Google API Key (free from Google AI Studio)
 
 **Backend Setup:**
 
@@ -230,8 +240,10 @@ source venv/bin/activate
 # Install dependencies
 pip install -r requirements.txt
 
-# Create .env file with OpenAI API key
-echo "OPENAI_API_KEY=your_api_key_here" > .env
+# Create .env file with Google API key
+echo "GOOGLE_API_KEY=your_google_api_key_here" > .env
+echo "LLM_PROVIDER=google" >> .env
+echo "LLM_MODEL=gemini-2.5-flash" >> .env
 
 # IMPORTANT: Initialize database (must run before starting server!)
 python -m app.scripts.populate_vehicle_data
@@ -280,14 +292,54 @@ Frontend runs on `http://localhost:5173`
 ## 🧪 Running Tests
 
 ### Backend Tests
+
+**Install test dependencies:**
 ```bash
 cd backend
-pytest tests/ -v --cov=app --cov-report=html
+pip install -r requirements-test.txt
+```
+
+**Run all tests with coverage:**
+```bash
+pytest tests/ -v --cov=app --cov-report=html --cov-report=term-missing
+```
+
+**Run specific test suites:**
+```bash
+# Models tests
+pytest tests/test_models.py -v
+
+# Services tests
+pytest tests/test_services.py -v
+
+# Agents tests
+pytest tests/test_agents_comprehensive.py -v
+
+# API tests
+pytest tests/test_api_v2.py -v
+
+# Integration tests
+pytest tests/test_integration_full.py -v
+```
+
+**Test Coverage Results:**
+- **Overall Coverage: 63%**
+- **Models: 100%** ✅
+- **Core: 83-87%** ✅
+- **Services: 77-84%** ✅
+- **Agents: 60-82%** 🟡
+- **97 tests passing** ✅
+
+**View HTML coverage report:**
+```bash
+# After running tests with --cov-report=html
+# Open: backend/htmlcov/index.html in your browser
 ```
 
 ### Frontend Tests
 ```bash
 cd frontend
+npm run test
 npm run test:coverage
 ```
 
@@ -299,23 +351,59 @@ npm run test:coverage
 chat-bot/
 ├── backend/
 │   ├── app/
-│   │   ├── api/              # API routes
+│   │   ├── agents/           # Multi-Agent System
+│   │   │   ├── base_agent.py        # Base agent class
+│   │   │   ├── research_agent.py    # PDF document search
+│   │   │   ├── sql_agent.py         # Database queries
+│   │   │   ├── mcp_agent.py         # External API (NHTSA)
+│   │   │   └── orchestrator.py      # Agent coordination
+│   │   │
+│   │   ├── api/              # API routes (V2)
+│   │   │   ├── chat_v2.py           # Chat endpoints
+│   │   │   └── documents_v2.py      # Document management
+│   │   │
 │   │   ├── services/         # Business logic
+│   │   │   ├── chat_service_v2.py   # Chat orchestration
+│   │   │   ├── pdf_service.py       # PDF processing
+│   │   │   └── sql_service.py       # SQL execution
+│   │   │
 │   │   ├── models/           # Database models
-│   │   └── scripts/          # Utility scripts
-│   ├── tests/                # Test suite
-│   └── main.py               # FastAPI entry point
+│   │   │   ├── database.py          # Core models
+│   │   │   └── vehicle_data.py      # Vehicle specs
+│   │   │
+│   │   ├── core/             # Core utilities
+│   │   │   ├── config.py            # Configuration
+│   │   │   └── database.py          # Database setup
+│   │   │
+│   │   ├── scripts/          # Utility scripts
+│   │   │   └── populate_vehicle_data.py  # DB initialization
+│   │   │
+│   │   └── main.py           # FastAPI entry point
+│   │
+│   ├── tests/                # Test suite (63% coverage)
+│   │   ├── test_models.py              # Model tests
+│   │   ├── test_services.py            # Service tests
+│   │   ├── test_agents_comprehensive.py # Agent tests
+│   │   ├── test_api_v2.py              # API tests
+│   │   └── test_integration_full.py    # Integration tests
+│   │
+│   ├── data/                 # SQLite database
+│   ├── uploads/              # Uploaded PDFs
+│   ├── .env                  # Environment config
+│   ├── requirements.txt      # Python dependencies
+│   ├── requirements-test.txt # Test dependencies
+│   └── pytest.ini            # Test configuration
 │
 ├── frontend/
 │   ├── src/
 │   │   ├── components/       # React components
+│   │   │   ├── ChatInterface.tsx    # Main chat UI
+│   │   │   └── ChatMessage.tsx      # Message display
 │   │   ├── tests/            # Component tests
 │   │   └── App.tsx           # Main app
 │   └── package.json
 │
-├── README.md                 # This file
-├── TECHNICAL_OVERVIEW.md     # Detailed technical documentation
-└── TESTING.md                # Testing documentation
+└── README.md                 # This file
 ```
 
 ---
@@ -326,7 +414,7 @@ chat-bot/
 - **FastAPI**: Modern, fast web framework
 - **LangChain**: LLM orchestration framework
 - **LangGraph**: Multi-agent workflow management
-- **OpenAI**: Online LLM provider (gpt-4o-mini)
+- **Google Gemini**: Online LLM provider (gemini-2.5-flash)
 - **SQLAlchemy**: SQL toolkit and ORM
 - **PyPDF**: PDF parsing
 - **Pydantic**: Data validation
@@ -345,7 +433,7 @@ chat-bot/
 
 ### Response Times
 - **SQL Queries**: 0.1-0.5s
-- **PDF Queries**: 2-5s (OpenAI gpt-4o-mini)
+- **PDF Queries**: 2-5s (Google Gemini gemini-2.5-flash)
 - **MCP Queries**: 1-3s (external API calls)
 - **Multi-Agent**: Parallel execution for faster responses
 
@@ -362,17 +450,34 @@ chat-bot/
 ### Environment Variables
 Create `.env` file in backend:
 ```
-DATABASE_URL=sqlite:///./chatbot.db
-OPENAI_API_KEY=your_openai_api_key_here
-LLM_PROVIDER=openai
-LLM_MODEL=gpt-4o-mini
+# Tesla Chat-Bot V2 Configuration
+
+# Google Gemini Configuration
+LLM_PROVIDER=google
+GOOGLE_API_KEY=your_google_api_key_here
+LLM_MODEL=gemini-2.5-flash
+EMBEDDINGS_PROVIDER=google
+EMBEDDINGS_MODEL=text-embedding-004
+
+# Database
+DATABASE_URL=sqlite:///./data/chatbot.db
+
+# App Settings
+DEBUG=true
+HOST=0.0.0.0
+PORT=8000
 ```
 
 ### Customization
-- **LLM Provider**: Switch between OpenAI, Google Gemini, Anthropic
+- **LLM Provider**: Currently using Google Gemini (can switch to OpenAI or Anthropic)
 - **Agent Configuration**: Modify in `backend/app/agents/`
 - **MCP Integration**: Add new external APIs in `mcp_agent.py`
 - **Database Schema**: Extend in `backend/app/models/`
+
+### Supported LLM Providers
+- **Google Gemini** (Current): `gemini-2.5-flash`, `gemini-1.5-pro`
+- **OpenAI** (Alternative): `gpt-4o-mini`, `gpt-4`, `gpt-3.5-turbo`
+- **Note**: Google Gemini free tier has quota limits for embeddings
 
 ---
 
@@ -380,15 +485,19 @@ LLM_MODEL=gpt-4o-mini
 
 ### Common Issues
 
-**1. "OpenAI API key not valid" or "Rate limit exceeded"**
+**1. "Google API key not valid" or "Quota exceeded"**
 ```bash
-# Check your OpenAI API key in .env file
+# Check your Google API key in .env file
 cat backend/.env
 
-# Verify key starts with 'sk-'
-# Make sure you have sufficient quota at https://platform.openai.com/usage
+# Verify key is correct
+# Get a free key from: https://aistudio.google.com/app/apikey
 
-# For embeddings quota issues, the system falls back to keyword search
+# Check quota at: https://aistudio.google.com/app/prompts
+# Free tier limits: 10 RPM, 250K TPM, 250 RPD
+
+# For embeddings quota issues, the system uses keyword search instead
+# This is normal on free tier - embeddings are blocked but LLM works fine
 ```
 
 **2. "ModuleNotFoundError: No module named 'app'"**
@@ -437,8 +546,9 @@ ls data/chatbot.db  # Should exist
 
 **6. "Slow responses" or "Timeout"**
 ```bash
-# Check OpenAI API status at https://status.openai.com/
-# Consider using gpt-3.5-turbo for faster responses
+# Check Google Gemini API status
+# gemini-2.5-flash is already the fastest model
+# If still slow, check your internet connection
 # Or reduce top_k in agent configuration
 ```
 
@@ -475,6 +585,31 @@ pip install -r requirements.txt
 # Ensure backend is using chat_v2.py and documents_v2.py
 ```
 
+**10. "Why doesn't the system use embeddings/vector search?"**
+```bash
+# The system uses KEYWORD SEARCH instead of embeddings because:
+# 1. Google Gemini free tier blocks embeddings (429 quota error)
+# 2. OpenAI free tier also blocks embeddings
+# 3. Keyword search is fast, reliable, and works on free tier
+# 4. For production, upgrade to paid tier and embeddings will work
+
+# Current search method: Keyword matching + Top-K retrieval
+# This provides accurate results for specific queries about Tesla
+```
+
+**11. "How to switch from Google Gemini to OpenAI?"**
+```bash
+# Update .env file:
+LLM_PROVIDER=openai
+OPENAI_API_KEY=your_openai_key
+LLM_MODEL=gpt-4o-mini
+EMBEDDINGS_PROVIDER=openai
+EMBEDDINGS_MODEL=text-embedding-3-small
+
+# Restart backend
+# Note: OpenAI free tier also has embedding limits
+```
+
 ---
 
 ## 📚 Documentation
@@ -505,7 +640,7 @@ pip install -r requirements.txt
    ```
 
 3. **Environment Variables:**
-   - Set `OPENAI_API_KEY` for production OpenAI access
+   - Set `GOOGLE_API_KEY` for production Google Gemini access
    - Configure `DATABASE_URL` for production database
    - Update CORS settings in `backend/app/main.py`
 
@@ -513,41 +648,8 @@ pip install -r requirements.txt
    - **Backend:** Railway, Render, DigitalOcean
    - **Frontend:** Vercel, Netlify, Cloudflare Pages
    - **Database:** PostgreSQL on managed service
-   - **LLM:** OpenAI API (production tier)
+   - **LLM:** Google Gemini API (free tier or paid)
 
 ---
 
-## 🤝 Contributing
-
-This is a demonstration project. For improvements:
-1. Fork the repository
-2. Create a feature branch
-3. Add tests for new features
-4. Submit a pull request
-
----
-
-## 📄 License
-
-MIT License - feel free to use this project for learning and demonstration.
-
----
-
-## 🙏 Acknowledgments
-
-- **LangChain** - LLM orchestration framework
-- **OpenAI** - Advanced language models
-- **FastAPI** - Modern Python web framework
-- **React** - UI library
-- **NHTSA** - Vehicle safety data API
-
----
-
-## 📞 Contact
-
-For questions or feedback, please open an issue on GitHub.
-
----
-
-**Built with ❤️ to demonstrate modern Multi-Agent architecture with LangChain and best practices**
 
